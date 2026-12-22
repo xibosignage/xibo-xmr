@@ -85,20 +85,20 @@ class ServerTest extends TestCase
     }
 
     /**
-     * Messages which are not a JSON object are ignored, and must not throw.
+     * Messages which are not a JSON object must close the socket, and must not throw.
      */
-    #[DataProvider('ignoredMessageProvider')]
-    public function testNonObjectMessageIsIgnored(string $message): void
+    #[DataProvider('nonObjectMessageProvider')]
+    public function testNonObjectMessageClosesConnection(string $message): void
     {
         $conn = $this->connect();
 
         $this->server->onMessage($conn, $message);
 
-        $this->assertFalse($conn->closed);
+        $this->assertTrue($conn->closed);
         $this->assertNull($this->server->getDisplayById('chan'));
     }
 
-    public static function ignoredMessageProvider(): array
+    public static function nonObjectMessageProvider(): array
     {
         return [
             'not json' => ['not json'],

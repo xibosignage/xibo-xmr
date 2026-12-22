@@ -70,7 +70,9 @@ class Server implements MessageComponentInterface
         // Expect a JSON string
         $json = json_decode($msg, true);
         if (!is_array($json)) {
+            // Not a JSON object, close the socket as we would for any other malformed message.
             $this->logger->error('onMessage: Invalid JSON');
+            $display->connection->close();
             return;
         }
 
