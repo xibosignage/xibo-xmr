@@ -160,7 +160,12 @@ class Server implements MessageComponentInterface
     private function removeDisplay(string $resourceId): void
     {
         $display = $this->getDisplayByResourceId($resourceId);
-        if ($display !== null && $display->id !== null) {
+        // Only remove the channel pointer if it still belongs to this connection.
+        // A display which reconnects before its old socket closes will already have re-pointed it.
+        if ($display !== null
+            && $display->id !== null
+            && ($this->ids[$display->id] ?? null) === $display->resourceId
+        ) {
             unset($this->ids[$display->id]);
         }
         unset($this->displays[$resourceId]);
