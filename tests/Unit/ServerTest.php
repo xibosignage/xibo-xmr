@@ -30,6 +30,8 @@ use Xibo\Entity\Queue;
 
 class ServerTest extends TestCase
 {
+    private const INIT = '{"type":"init","key":"valid-key","channel":"chan"}';
+
     private Queue $queue;
     private Server $server;
 
@@ -108,13 +110,48 @@ class ServerTest extends TestCase
         ];
     }
 
+    public function testCloseRemovesDisplay(): void
+    {
+        $conn = $this->connect();
+        $this->server->onMessage($conn, self::INIT);
+        $this->assertNotNull($this->server->getDisplayById('chan'));
+
+        $this->server->onClose($conn);
+
+        $this->assertNull($this->server->getDisplayById('chan'));
+    }
+
+    /**
+     * A display which reconnects before its old socket has closed must remain reachable
+     *  once the old socket does close.
+     */
+    public function testReconnectBeforeOldSocketCloses(): void
+    {
+        $old = $this->connect(1);
+        $this->server->onMessage($old, self::INIT);
+
+        $new = $this->connect(2);
+        $this->server->onMessage($new, self::INIT);
+
+        // The old socket closes after the new one has initialised
+        $this->server->onClose($old);
+
+        $display = $this->server->getDisplayById('chan');
+        $this->assertNotNull($display);
+        $this->assertSame($new, $display->connection);
+
+        // And once the new socket closes, the display is gone
+        $this->server->onClose($new);
+        $this->assertNull($this->server->getDisplayById('chan'));
+    }
+
     /**
      * Open a fake connection against the server
      */
-    private function connect(): ConnectionInterface
+    private function connect(int $resourceId = 1): ConnectionInterface
     {
         $conn = new class implements ConnectionInterface {
-            public int $resourceId = 1;
+            public int $resourceId;
             public bool $closed = false;
             public array $sent = [];
 
@@ -129,6 +166,8 @@ class ServerTest extends TestCase
                 $this->closed = true;
             }
         };
+
+        $conn->resourceId = $resourceId;
 
         $this->server->onOpen($conn);
         return $conn;
