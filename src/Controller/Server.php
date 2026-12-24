@@ -69,23 +69,34 @@ class Server implements MessageComponentInterface
 
         // Expect a JSON string
         $json = json_decode($msg, true);
-        if ($json === null) {
+        if (!is_array($json)) {
+            // Not a JSON object, close the socket as we would for any other malformed message.
             $this->logger->error('onMessage: Invalid JSON');
+            $display->connection->close();
             return;
         }
 
         // We are only expecting one message, which initialises the connection.
         try {
             if (($json['type'] ?? 'empty') === 'init') {
-                // The display should pass us a key
+                // The display should pass us a key and a channel, both of which must be non-empty strings.
+                // Anything else (e.g. an object/array) is a malformed message and must not reach the queue.
                 $key = $json['key'] ?? null;
                 if (empty($key)) {
                     throw new \InvalidArgumentException('Missing key');
                 }
 
+                if (!is_string($key)) {
+                    throw new \InvalidArgumentException('Invalid key type: ' . gettype($key));
+                }
+
                 $channel = $json['channel'] ?? null;
                 if (empty($channel)) {
                     throw new \InvalidArgumentException('Missing channel');
+                }
+
+                if (!is_string($channel)) {
+                    throw new \InvalidArgumentException('Invalid channel type: ' . gettype($channel));
                 }
 
                 // Validate the key provided
@@ -98,7 +109,8 @@ class Server implements MessageComponentInterface
             } else {
                 throw new \Exception('Invalid message type');
             }
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
+            // Catch errors as well as exceptions: a bad message from one client must never take down the server.
             $this->logger->error('onMessage: ' . $e->getMessage());
 
             // Close the socket with an error (onClose gets called to remove the connection)
@@ -148,7 +160,12 @@ class Server implements MessageComponentInterface
     private function removeDisplay(string $resourceId): void
     {
         $display = $this->getDisplayByResourceId($resourceId);
-        if ($display !== null && $display->id !== null) {
+        // Only remove the channel pointer if it still belongs to this connection.
+        // A display which reconnects before its old socket closes will already have re-pointed it.
+        if ($display !== null
+            && $display->id !== null
+            && ($this->ids[$display->id] ?? null) === $display->resourceId
+        ) {
             unset($this->ids[$display->id]);
         }
         unset($this->displays[$resourceId]);
